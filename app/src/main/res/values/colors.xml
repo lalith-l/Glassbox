@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black_bg">#050A10</color>
+    <color name="glass_panel">#CC111827</color> <color name="neon_cyan">#00F0FF</color>
+    <color name="neon_red">#FF003C</color>
+    <color name="neon_green">#00FF9D</color>
+    <color name="text_white">#E0E0E0</color>
+    <color name="text_dim">#8899A6</color>
+</resources>

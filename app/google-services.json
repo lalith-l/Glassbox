@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "629719644478",
+    "project_id": "glassbox-d7d4d",
+    "storage_bucket": "glassbox-d7d4d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:629719644478:android:af98a4864e627ea515d46f",
+        "android_client_info": {
+          "package_name": "com.example.glassboxidentity"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCORB8RNbfGxG491xYdFI5IwjzRq7hz5cI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
