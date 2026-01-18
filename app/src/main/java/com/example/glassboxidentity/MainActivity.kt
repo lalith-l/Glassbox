@@ -5,15 +5,13 @@ import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -42,16 +40,22 @@ import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceContour
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
 import java.lang.Math.max
-import kotlin.random.Random // FIX: Required for studentID
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.DocumentReference
-import java.lang.Exception
+
 class MainActivity : AppCompatActivity(), SensorEventListener {
+
+    // =================================================================
+    // ⚠️ PASTE YOUR GOOGLE SCRIPT WEB APP URL BELOW
+    // =================================================================
+    private val GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxsLJggtDJYHWDhwvxBmdPYkzTLuUmVJm3jc7vREKrNA-xcN-rrkgZCk9zjKBBlpAPkKg/exec"
+    // =================================================================
 
     // UI Variables
     private lateinit var networkStatus: TextView
@@ -65,7 +69,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var graphicOverlay: GraphicOverlay
     private lateinit var versionText: TextView
 
-    // Sensors & Security
+    // Sensors
     private lateinit var sensorManager: SensorManager
     private var magnetometer: Sensor? = null
     private var accelerometer: Sensor? = null
@@ -74,14 +78,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var teacherSignalTime: Long = 0
     private var developerTapCount = 0
 
-    // GENERATE RANDOM ID (This fixes your "Unresolved Reference" error)
-    private val studentID = "Student_${Random.nextInt(100, 999)}"
+    // Identity
+    private var studentID = "UNREGISTERED"
+    private lateinit var prefs: SharedPreferences
 
-    // Bio & Audio
+    // Bio & Camera
     private val noseYHistory = ArrayList<Float>()
     private var breathingVariance = 0.0
-    private var isListeningForUltrasound = true
-
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
 
@@ -89,7 +92,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // Bind Views
+        // 1. Bind UI Elements
         networkStatus = findViewById(R.id.networkStatus)
         magneticText = findViewById(R.id.magneticText)
         bioText = findViewById(R.id.bioText)
@@ -101,45 +104,73 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         graphicOverlay = findViewById(R.id.graphicOverlay)
         versionText = findViewById(R.id.versionText)
 
+        // 2. Initialize Identity & Sensors
+        prefs = getSharedPreferences("GlassBoxPrefs", MODE_PRIVATE)
+        checkIdentity()
         setupChart()
         setupSensors()
         startBreathingAnimation()
 
-        // --- VAULT DOOR SECURITY (7 Taps) ---
+        // 3. ADMIN ACCESS (Restored the Teacher Link)
         versionText.setOnClickListener {
             developerTapCount++
             if (developerTapCount == 7) {
-                showAdminPanel()
+                showAdminPanel() // <--- THIS OPENS THE TEACHER DASHBOARD
                 developerTapCount = 0
             }
         }
 
-        // --- ULTRASONIC LISTENER ---
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startUltrasonicListener()
-        } else {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA), 10)
-        }
-
-        // Anti-Cheat Teacher Button (Sync)
+        // 4. Sync Button
         teacherBtn.setOnClickListener {
             teacherSignalTime = System.currentTimeMillis()
-            systemLog.text = "> TEACHER SIGNAL RECEIVED. SYNC WINDOW OPEN."
+            systemLog.text = "> SYNC SIGNAL SENT..."
             systemLog.setTextColor(Color.CYAN)
         }
 
+        // 5. Start Camera
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
         }
-
         checkNetworkLoop()
     }
 
-    // --- SENSOR LOGIC (With Cloud Upload) ---
+    // --- IDENTITY LOGIC ---
+    private fun checkIdentity() {
+        val savedID = prefs.getString("studentID", null)
+        if (savedID != null) {
+            studentID = savedID
+            versionText.text = "GLASS BOX // $studentID"
+        } else {
+            showFirstTimeSetup()
+        }
+    }
+
+    private fun showFirstTimeSetup() {
+        val input = EditText(this)
+        input.hint = "E.g. Student_01"
+        AlertDialog.Builder(this)
+            .setTitle("⚠️ DEVICE NOT REGISTERED")
+            .setMessage("Enter your Roll Number:")
+            .setView(input)
+            .setCancelable(false)
+            .setPositiveButton("REGISTER") { _, _ ->
+                val id = input.text.toString()
+                if (id.isNotEmpty()) {
+                    prefs.edit().putString("studentID", id).apply()
+                    studentID = id
+                    versionText.text = "GLASS BOX // $studentID"
+                } else checkIdentity()
+            }
+            .show()
+    }
+
+    // --- SENSOR LOGIC ---
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
 
-        // 1. Magnetometer (Location Check)
+        // Magnetometer
         if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
             val strength = sqrt((event.values[0]*event.values[0]) + (event.values[1]*event.values[1]) + (event.values[2]*event.values[2]))
             magneticText.text = "MAG: ${strength.toInt()} µT"
@@ -150,48 +181,100 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
         }
 
-        // 2. Accelerometer (Knock Check)
+        // Accelerometer (The Trigger)
         if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
             val z = event.values[2]
             updateGraph(z)
 
-            // --- THE CLOUD UPLOAD TRIGGER ---
-            // Triggers if you Knock AND pressed Teacher Button within last 3 seconds
+            // Trigger Condition: Knock + Sync Button Pressed within 3 seconds
             if ((z > 13 || z < 7) && (System.currentTimeMillis() - teacherSignalTime < 3000)) {
+                if (studentID == "UNREGISTERED") return
 
-                // A. Calculate Scores
+                // Prepare Telemetry Data
                 val magScore = if (magneticText.currentTextColor == Color.GREEN) 100 else 50
                 val bioScore = if (bioText.text.contains("ALIVE")) 100 else 0
                 val totalTrust = (magScore + bioScore) / 2
 
-                // B. Prepare JSON Data
-                val attendanceRecord = hashMapOf(
-                    "student_id" to studentID,
-                    "status" to "VERIFIED",
-                    "trust_score" to totalTrust,
-                    "timestamp" to System.currentTimeMillis()
-                )
+                val currentMag = magneticText.text.toString().replace("MAG: ", "")
+                val currentBio = if (bioText.text.contains("LIVENESS:")) bioText.text.toString().split("\n")[0].replace("LIVENESS: ", "") else "WAITING"
 
-                // C. SEND TO FIREBASE DATABASE
-                // FIXED DATABASE CODE
-                val db =
-                    FirebaseFirestore.getInstance() // Uses standard Java instance, no KTX needed
-
-                db.collection("DailyAttendance")
-                    .add(attendanceRecord)
-                    .addOnSuccessListener { documentReference: DocumentReference -> // Explicit type fixes "Cannot infer type"
-                        systemLog.text = ">> UPLOAD SUCCESS!\nDoc ID: ${documentReference.id}"
-                        systemLog.setTextColor(Color.GREEN)
-                    }
-                    .addOnFailureListener { e: Exception -> // Explicit type fixes "Cannot infer type"
-                        systemLog.text = ">> UPLOAD FAILED: $e"
-                        systemLog.setTextColor(Color.RED)
-                    }
+                // UPLOAD TO GOOGLE SHEETS
+                sendToGoogleSheets(studentID, totalTrust, "Mag: $currentMag | Face: $currentBio")
             }
         }
     }
 
-    // --- CAMERA & AI LOGIC ---
+    // --- GOOGLE SHEETS UPLOAD ---
+    private fun sendToGoogleSheets(id: String, trust: Int, telemetry: String) {
+        systemLog.text = "> UPLOADING TO SHEETS..."
+
+        Thread {
+            try {
+                // Create JSON payload
+                val json = "{\"student_id\":\"$id\", \"trust_score\":\"$trust\", \"telemetry\":\"$telemetry\"}"
+
+                // Open Connection
+                val url = URL(GOOGLE_SHEET_URL)
+                val conn = url.openConnection() as HttpURLConnection
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+
+                // Send Data
+                val writer = OutputStreamWriter(conn.outputStream)
+                writer.write(json)
+                writer.flush()
+
+                // Read Response
+                val responseCode = conn.responseCode
+                val responseText = conn.inputStream.bufferedReader().readText()
+
+                // Update UI based on Response
+                runOnUiThread {
+                    if (responseCode == 200) {
+                        if (responseText.contains("DUPLICATE")) {
+                            systemLog.text = ">> ERROR: ALREADY MARKED TODAY!"
+                            systemLog.setTextColor(Color.RED)
+                            Toast.makeText(this, "Attendance Already Marked!", Toast.LENGTH_LONG).show()
+                        } else {
+                            systemLog.text = ">> SUCCESS! SHEET UPDATED ✅"
+                            systemLog.setTextColor(Color.GREEN)
+                        }
+                    } else {
+                        systemLog.text = ">> SERVER ERROR: $responseCode"
+                        systemLog.setTextColor(Color.RED)
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    systemLog.text = ">> NETWORK FAILED"
+                    systemLog.setTextColor(Color.RED)
+                }
+            }
+        }.start()
+    }
+
+    // --- ADMIN PANEL (The Missing Link) ---
+    private fun showAdminPanel() {
+        val input = EditText(this)
+        input.hint = "Enter Principal Code"
+        AlertDialog.Builder(this)
+            .setTitle("🔒 SECURITY OVERRIDE")
+            .setMessage("Authentication Required")
+            .setView(input)
+            .setPositiveButton("UNLOCK") { _, _ ->
+                if (input.text.toString() == "XJ9") {
+                    Toast.makeText(this, "ACCESS GRANTED", Toast.LENGTH_LONG).show()
+                    // Opens the Teacher Activity
+                    startActivity(Intent(this, Teacher_Activity::class.java))
+                } else {
+                    Toast.makeText(this, "ACCESS DENIED", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("CANCEL", null).show()
+    }
+
+    // --- CAMERA & AI SETUP ---
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
         cameraProviderFuture.addListener({
@@ -236,41 +319,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
-    // --- HELPER FUNCTIONS ---
-    private fun showAdminPanel() {
-        val input = EditText(this)
-        input.hint = "Enter Principal Code"
-        AlertDialog.Builder(this)
-            .setTitle("🔒 SECURITY OVERRIDE")
-            .setMessage("Authentication Required for Teacher Access")
-            .setView(input)
-            .setPositiveButton("UNLOCK") { _, _ ->
-                if (input.text.toString() == "XJ9") {
-                    Toast.makeText(this, "ACCESS GRANTED", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(this, TeacherActivity::class.java))
-                } else {
-                    Toast.makeText(this, "ACCESS DENIED", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("CANCEL", null).show()
-    }
-
-    private fun startUltrasonicListener() {
-        Thread {
-            val sampleRate = 44100
-            val bufferSize = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                val audioRecord = AudioRecord(MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
-                audioRecord.startRecording()
-                val buffer = ShortArray(bufferSize)
-                while (isListeningForUltrasound) {
-                    audioRecord.read(buffer, 0, bufferSize)
-                    // Listening logic here...
-                }
-            }
-        }.start()
-    }
-
     private fun updateGraph(value: Float) {
         vibrationEntries.add(Entry(timeIndex, value))
         timeIndex += 1f
@@ -279,40 +327,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         dataSet.color = Color.CYAN; dataSet.lineWidth = 2f; dataSet.setDrawCircles(false); dataSet.setDrawValues(false)
         vibeChart.data = LineData(dataSet); vibeChart.invalidate()
     }
-
     private fun setupSensors() {
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         magnetometer = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
     }
-
-    private fun setupChart() {
-        vibeChart.setTouchEnabled(false); vibeChart.setDrawGridBackground(false); vibeChart.description.isEnabled = false; vibeChart.legend.isEnabled = false; vibeChart.axisLeft.textColor = Color.DKGRAY; vibeChart.axisRight.isEnabled = false; vibeChart.xAxis.isEnabled = false
-    }
-
-    private fun startBreathingAnimation() {
-        val scaleDown = ObjectAnimator.ofPropertyValuesHolder(corePulse, PropertyValuesHolder.ofFloat("scaleX", 1.2f), PropertyValuesHolder.ofFloat("scaleY", 1.2f))
-        scaleDown.duration = 1000; scaleDown.repeatCount = ObjectAnimator.INFINITE; scaleDown.repeatMode = ObjectAnimator.REVERSE; scaleDown.start()
-    }
-
-    private fun checkNetworkLoop() {
-        handler.postDelayed({
-            if (isInternetAvailable()) {
-                networkStatus.text = "CLOUD LINK: ESTABLISHED"; networkStatus.setTextColor(Color.GREEN); networkStatus.setBackgroundColor(Color.parseColor("#99000000"))
-            } else {
-                networkStatus.text = "⚠️ CLOUD LOST -> MESH MODE ACTIVE"; networkStatus.setTextColor(Color.CYAN); networkStatus.setBackgroundColor(Color.parseColor("#990000AA"))
-            }
-            checkNetworkLoop()
-        }, 1000)
-    }
-
-    private fun isInternetAvailable(): Boolean {
-        val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = connectivityManager.activeNetwork ?: return false
-        val activeNetwork = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return activeNetwork.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || activeNetwork.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-    }
-
+    private fun setupChart() { vibeChart.setTouchEnabled(false); vibeChart.setDrawGridBackground(false); vibeChart.description.isEnabled = false; vibeChart.legend.isEnabled = false; vibeChart.axisLeft.textColor = Color.DKGRAY; vibeChart.axisRight.isEnabled = false; vibeChart.xAxis.isEnabled = false }
+    private fun startBreathingAnimation() { val scaleDown = ObjectAnimator.ofPropertyValuesHolder(corePulse, PropertyValuesHolder.ofFloat("scaleX", 1.2f), PropertyValuesHolder.ofFloat("scaleY", 1.2f)); scaleDown.duration = 1000; scaleDown.repeatCount = ObjectAnimator.INFINITE; scaleDown.repeatMode = ObjectAnimator.REVERSE; scaleDown.start() }
+    private fun checkNetworkLoop() { handler.postDelayed({ if (isInternetAvailable()) { networkStatus.text = "CLOUD LINK: ESTABLISHED"; networkStatus.setTextColor(Color.GREEN); networkStatus.setBackgroundColor(Color.parseColor("#99000000")) } else { networkStatus.text = "⚠️ CLOUD LOST -> MESH MODE ACTIVE"; networkStatus.setTextColor(Color.CYAN); networkStatus.setBackgroundColor(Color.parseColor("#990000AA")) }; checkNetworkLoop() }, 1000) }
+    private fun isInternetAvailable(): Boolean { val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager; val network = connectivityManager.activeNetwork ?: return false; val activeNetwork = connectivityManager.getNetworkCapabilities(network) ?: return false; return activeNetwork.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || activeNetwork.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) }
     override fun onResume() { super.onResume(); magnetometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }; accelerometer?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
     override fun onPause() { super.onPause(); sensorManager.unregisterListener(this) }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

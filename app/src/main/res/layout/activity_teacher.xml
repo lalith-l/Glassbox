@@ -11,11 +11,11 @@
         android:id="@+id/adminHeader"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="ADMIN_OVERRIDE // MONITOR"
+        android:text="COMMAND_CENTER // MONITOR"
         android:textColor="@color/neon_red"
-        android:textSize="18sp"
+        android:textSize="20sp"
         android:textStyle="bold"
-        android:letterSpacing="0.1"
+        android:letterSpacing="0.15"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
@@ -24,33 +24,27 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:text="LIVE DATA FEED: ACTIVE"
+        android:text="LIVE TELEMETRY FEED: ACTIVE"
         android:textColor="@color/neon_green"
         android:textSize="12sp"
         android:fontFamily="monospace"
         app:layout_constraintTop_toBottomOf="@id/adminHeader"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <LinearLayout
-        android:id="@+id/studentListPanel"
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginTop="20dp"
-        android:background="@drawable/bg_glass_panel"
-        android:orientation="vertical"
-        android:padding="16dp"
         app:layout_constraintTop_toBottomOf="@id/liveStatus"
         app:layout_constraintBottom_toBottomOf="parent">
 
-        <TextView
-            android:id="@+id/studentDataLog"
+        <LinearLayout
+            android:id="@+id/cardContainer"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:text="> FETCHING CLOUD DATA..."
-            android:textColor="@color/text_white"
-            android:fontFamily="monospace"
-            android:textSize="14sp"
-            android:scrollbars="vertical" />
-    </LinearLayout>
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="20dp" />
+
+    </ScrollView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

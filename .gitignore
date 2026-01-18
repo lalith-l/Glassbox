@@ -13,3 +13,40 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Built application files
+*.apk
+*.ap_
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+release/
+
+# Log Files
+*.log
+
+# CRITICAL - Keystore files - NEVER COMMIT THESE!
+*.jks
+*.keystore
+key.properties
+
+# Google Services (may contain API keys)
+google-services.json
+
+# Android Profiling
+*.hprof
+
+# OS-specific
+Thumbs.db
+
+# Additional build folders
+app/build
+build
